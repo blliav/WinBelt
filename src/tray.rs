@@ -1,5 +1,5 @@
 //! Tray icon, menu with on/off switches, and the message loop that receives the hotkey.
-use crate::{colour, rtl, settings, util::wide};
+use crate::{colour, crop, rtl, settings, util::wide};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use windows_sys::Win32::Foundation::*;
@@ -13,6 +13,7 @@ const TRAY_ID: u32 = 1;
 const ID_RTL: usize = 101;
 const ID_AUTOSTART: usize = 102;
 const ID_COLOUR: usize = 103;
+const ID_CROP: usize = 104;
 const ID_EXIT: usize = 199;
 
 static RTL_ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -46,6 +47,10 @@ pub fn run() {
         TASKBAR_CREATED.store(RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()), Ordering::Relaxed);
 
         add_icon(hwnd);
+        // Keep the right-click entry in step with the switch (and with where this exe lives now).
+        if settings::get_bool(settings::CROP_MENU, true) {
+            crop::set_menu(true);
+        }
         if settings::get_bool(settings::RTL_HOTKEY, true) {
             set_rtl(hwnd, true, false);
         }
@@ -112,6 +117,7 @@ fn show_menu(hwnd: HWND) {
         };
         item(ID_RTL, "RTL hotkey (Ctrl+`)", RTL_ACTIVE.load(Ordering::Relaxed));
         item(ID_COLOUR, "Keyboard colour", colour::enabled());
+        item(ID_CROP, "Auto-crop in right-click menu", crop::menu_installed());
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
         item(ID_AUTOSTART, "Start with Windows", settings::autostart_enabled());
         AppendMenuW(menu, MF_STRING, ID_EXIT, wide("Exit").as_ptr());
@@ -131,6 +137,11 @@ fn show_menu(hwnd: HWND) {
 
 Install it once with:  winbelt.exe install-service");
                 }
+            }
+            ID_CROP => {
+                let on = !crop::menu_installed();
+                crop::set_menu(on);
+                settings::set_bool(settings::CROP_MENU, on);
             }
             ID_AUTOSTART => settings::set_autostart(!settings::autostart_enabled()),
             ID_EXIT => {

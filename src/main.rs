@@ -4,10 +4,11 @@
 //   worker                          keyboard colour by input language (started by the service)
 //   install-service [--quiet]       install + start the service (asks for admin)
 //   uninstall-service [--quiet]     stop + remove the service (asks for admin)
-// Later: `crop <files>` (auto-crop).
+//   crop <files...>                 auto-crop PDFs and images in place (right-click "Auto-crop")
 #![windows_subsystem = "windows"]
 
 mod colour;
+mod crop;
 mod razer;
 mod rtl;
 mod service;
@@ -19,6 +20,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let quiet = args.iter().any(|a| a == "--quiet");
     match args.first().map(String::as_str) {
+        Some("crop") => crop::run(&args[1..]),
         Some("service") => service::run(),
         Some("worker") => colour::worker(),
         Some("install-service") => std::process::exit(service::install_command(true, quiet)),

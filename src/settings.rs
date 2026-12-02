@@ -10,6 +10,7 @@ const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN_VALUE: &str = "WinBelt";
 
 pub const RTL_HOTKEY: &str = "RtlHotkey";
+pub const CROP_MENU: &str = "CropMenu";
 
 pub fn get_bool(name: &str, default: bool) -> bool {
     let mut data: u32 = 0;
