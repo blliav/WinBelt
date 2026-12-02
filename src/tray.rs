@@ -1,5 +1,5 @@
 //! Tray icon, menu with on/off switches, and the message loop that receives the hotkey.
-use crate::{rtl, settings, util::wide};
+use crate::{colour, rtl, settings, util::wide};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use windows_sys::Win32::Foundation::*;
@@ -12,6 +12,7 @@ const WM_TRAY: u32 = WM_APP + 1;
 const TRAY_ID: u32 = 1;
 const ID_RTL: usize = 101;
 const ID_AUTOSTART: usize = 102;
+const ID_COLOUR: usize = 103;
 const ID_EXIT: usize = 199;
 
 static RTL_ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -110,6 +111,7 @@ fn show_menu(hwnd: HWND) {
             AppendMenuW(menu, flags, id, wide(text).as_ptr());
         };
         item(ID_RTL, "RTL hotkey (Ctrl+`)", RTL_ACTIVE.load(Ordering::Relaxed));
+        item(ID_COLOUR, "Keyboard colour", colour::enabled());
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
         item(ID_AUTOSTART, "Start with Windows", settings::autostart_enabled());
         AppendMenuW(menu, MF_STRING, ID_EXIT, wide("Exit").as_ptr());
@@ -123,6 +125,13 @@ fn show_menu(hwnd: HWND) {
 
         match cmd as usize {
             ID_RTL => set_rtl(hwnd, !RTL_ACTIVE.load(Ordering::Relaxed), true),
+            ID_COLOUR => {
+                if colour::set_enabled(!colour::enabled()).is_err() {
+                    message("Keyboard colour needs the WinBelt service.
+
+Install it once with:  winbelt.exe install-service");
+                }
+            }
             ID_AUTOSTART => settings::set_autostart(!settings::autostart_enabled()),
             ID_EXIT => {
                 DestroyWindow(hwnd);
