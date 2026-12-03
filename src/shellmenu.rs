@@ -15,3 +15,31 @@ pub fn package_installed() -> bool {
     };
     find().unwrap_or(false)
 }
+
+/// WinBelt.msix kept next to winbelt.exe, if it was deployed there.
+pub fn package_file() -> Option<std::path::PathBuf> {
+    let p = std::env::current_exe().ok()?.with_file_name("WinBelt.msix");
+    p.exists().then_some(p)
+}
+
+/// Add or remove the package (per user, no admin once its certificate is trusted).
+/// Windows 11 does not reliably honour a "hidden" answer from the menu item, so the
+/// tray switch removes the item for real. Runs in the background; Explorer picks it up
+/// within a few seconds.
+pub fn set_package(on: bool, msix: Option<&std::path::Path>) {
+    use std::os::windows::process::CommandExt;
+    let cmd = match (on, msix) {
+        // Windows refuses to open a package stored under AppData ("path not found"), so it is
+        // installed from a short-lived copy in the Public folder.
+        (true, Some(p)) => format!(
+            "$t = \"$env:PUBLIC\\WinBelt-$PID.msix\"; Copy-Item '{}' $t; try {{ Add-AppxPackage -Path $t }} finally {{ Remove-Item $t }}",
+            p.display()
+        ),
+        (false, _) => "Get-AppxPackage -Name WinBelt | Remove-AppxPackage".to_string(),
+        _ => return,
+    };
+    let _ = std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", &cmd])
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .spawn();
+}

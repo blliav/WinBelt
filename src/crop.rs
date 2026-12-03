@@ -342,7 +342,14 @@ const MENU_KEY: &str = r"Software\Classes\SystemFileAssociations\.{ext}\shell\Wi
 /// without the package, a classic entry is written ("Show more options" menu on Windows 11).
 pub fn sync_menu() {
     let on = crate::settings::get_bool(crate::settings::CROP_MENU, true);
-    set_classic_menu(on && !crate::shellmenu::package_installed());
+    use crate::shellmenu::*;
+    let installed = package_installed();
+    let msix = package_file();
+    if on != installed && (installed || msix.is_some()) {
+        set_package(on, msix.as_deref());
+    }
+    // Classic entry only when the Windows 11 item can't be used.
+    set_classic_menu(on && !installed && msix.is_none());
 }
 
 fn set_classic_menu(on: bool) {

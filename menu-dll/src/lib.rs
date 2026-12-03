@@ -59,14 +59,40 @@ fn winbelt_exe() -> std::path::PathBuf {
     std::path::PathBuf::from(String::from_utf16_lossy(&buf[..n])).with_file_name("winbelt.exe")
 }
 
+/// The user's SID as text, e.g. "S-1-5-21-...".
+fn user_sid() -> Option<String> {
+    use windows::Win32::Security::Authorization::ConvertSidToStringSidW;
+    use windows::Win32::Security::*;
+    use windows::Win32::System::Threading::*;
+    unsafe {
+        let mut token = HANDLE::default();
+        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).ok()?;
+        let mut buf = [0u8; 256];
+        let mut len = 0u32;
+        let r = GetTokenInformation(token, TokenUser, Some(buf.as_mut_ptr() as *mut c_void), buf.len() as u32, &mut len);
+        let _ = CloseHandle(token);
+        r.ok()?;
+        let user = &*(buf.as_ptr() as *const TOKEN_USER);
+        let mut s = PWSTR::null();
+        ConvertSidToStringSidW(user.User.Sid, &mut s).ok()?;
+        let out = s.to_string().ok();
+        let _ = LocalFree(Some(HLOCAL(s.0 as *mut c_void)));
+        out
+    }
+}
+
 /// Tray switch "Auto-crop in right-click menu" (default on).
+/// Windows gives packaged code its own private copy of HKCU, so the real one is read
+/// through HKEY_USERS\<SID> instead.
 fn switch_on() -> bool {
+    let Some(sid) = user_sid() else { return true };
+    let key = HSTRING::from(format!(r"{sid}\Software\WinBelt"));
     let mut data = 1u32;
     let mut size = 4u32;
     let r = unsafe {
         RegGetValueW(
-            HKEY_CURRENT_USER,
-            w!(r"Software\WinBelt"),
+            HKEY_USERS,
+            &key,
             w!("CropMenu"),
             RRF_RT_REG_DWORD,
             None,
