@@ -90,7 +90,12 @@ fn add_icon(hwnd: HWND) {
     let mut nid = icon_data(hwnd);
     nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
     nid.uCallbackMessage = WM_TRAY;
-    nid.hIcon = unsafe { LoadIconW(null_mut(), IDI_APPLICATION) };
+    // Our own icon (resource 1, embedded by build.rs), at the exact small-icon size.
+    nid.hIcon = unsafe {
+        let (cx, cy) = (GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON));
+        let h = LoadImageW(GetModuleHandleW(null()), 1 as _, IMAGE_ICON, cx, cy, LR_DEFAULTCOLOR);
+        if h.is_null() { LoadIconW(null_mut(), IDI_APPLICATION) } else { h as HICON }
+    };
     for (dst, src) in nid.szTip.iter_mut().zip("WinBelt".encode_utf16()) {
         *dst = src;
     }

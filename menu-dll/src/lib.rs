@@ -139,7 +139,11 @@ impl IExplorerCommand_Impl for CropCommand_Impl {
         dup("Auto-crop")
     }
     fn GetIcon(&self, _items: Ref<IShellItemArray>) -> Result<PWSTR> {
-        dup(&format!("{},0", winbelt_exe().display()))
+        // The crop icon embedded in this DLL as resource 1 (see build.rs); "-1" means "resource id 1".
+        let mut buf = [0u16; 1024];
+        let module = HMODULE(MODULE.load(Ordering::SeqCst));
+        let n = unsafe { GetModuleFileNameW(Some(module), &mut buf) } as usize;
+        dup(&format!("{},-1", String::from_utf16_lossy(&buf[..n])))
     }
     fn GetToolTip(&self, _items: Ref<IShellItemArray>) -> Result<PWSTR> {
         Err(E_NOTIMPL.into())
