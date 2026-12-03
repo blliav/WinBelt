@@ -48,9 +48,7 @@ pub fn run() {
 
         add_icon(hwnd);
         // Keep the right-click entry in step with the switch (and with where this exe lives now).
-        if settings::get_bool(settings::CROP_MENU, true) {
-            crop::set_menu(true);
-        }
+        crop::sync_menu();
         if settings::get_bool(settings::RTL_HOTKEY, true) {
             set_rtl(hwnd, true, false);
         }
@@ -117,7 +115,7 @@ fn show_menu(hwnd: HWND) {
         };
         item(ID_RTL, "RTL hotkey (Ctrl+`)", RTL_ACTIVE.load(Ordering::Relaxed));
         item(ID_COLOUR, "Keyboard colour", colour::enabled());
-        item(ID_CROP, "Auto-crop in right-click menu", crop::menu_installed());
+        item(ID_CROP, "Auto-crop in right-click menu", settings::get_bool(settings::CROP_MENU, true));
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
         item(ID_AUTOSTART, "Start with Windows", settings::autostart_enabled());
         AppendMenuW(menu, MF_STRING, ID_EXIT, wide("Exit").as_ptr());
@@ -139,9 +137,8 @@ Install it once with:  winbelt.exe install-service");
                 }
             }
             ID_CROP => {
-                let on = !crop::menu_installed();
-                crop::set_menu(on);
-                settings::set_bool(settings::CROP_MENU, on);
+                settings::set_bool(settings::CROP_MENU, !settings::get_bool(settings::CROP_MENU, true));
+                crop::sync_menu();
             }
             ID_AUTOSTART => settings::set_autostart(!settings::autostart_enabled()),
             ID_EXIT => {

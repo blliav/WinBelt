@@ -519,7 +519,16 @@ version = "0.1.0"
 dependencies = [
  "lopdf",
  "windows",
+ "windows-core",
  "windows-sys",
+]
+
+[[package]]
+name = "winbelt-menu"
+version = "0.1.0"
+dependencies = [
+ "windows",
+ "windows-core",
 ]
 
 [[package]]

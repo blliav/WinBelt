@@ -1,0 +1,150 @@
+//! winbelt_menu.dll: "Auto-crop" in the Windows 11 right-click menu.
+//!
+//! Windows 11 only shows items from packaged apps in its short menu. The WinBelt sparse
+//! package (package\content\AppxManifest.xml) registers this DLL; Explorer loads it in a
+//! helper process (dllhost) when you right-click a PDF or image. Choosing the item starts
+//! `winbelt.exe crop <files>` from the same folder, which does all the work. The tray switch
+//! (HKCU\Software\WinBelt\CropMenu) hides the item without uninstalling anything.
+#![allow(non_snake_case)]
+use std::ffi::c_void;
+use std::sync::atomic::{AtomicIsize, AtomicPtr, Ordering};
+use windows::Win32::Foundation::*;
+use windows::Win32::System::Com::*;
+use windows::Win32::System::LibraryLoader::*;
+use windows::Win32::System::Registry::*;
+use windows::Win32::UI::Shell::*;
+use windows::core::{BOOL, GUID, HRESULT, HSTRING, IUnknown, Interface, PWSTR, Ref, Result, implement, w};
+
+/// Must match the Clsid in package\content\AppxManifest.xml.
+const CLSID: GUID = GUID::from_u128(0x23270d2b_4df6_4cc6_ac09_03e45faf037a);
+
+static LIVE: AtomicIsize = AtomicIsize::new(0);
+static MODULE: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+
+#[unsafe(no_mangle)]
+extern "system" fn DllMain(module: HMODULE, reason: u32, _: *mut c_void) -> BOOL {
+    if reason == 1 {
+        MODULE.store(module.0, Ordering::SeqCst);
+    }
+    true.into()
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn DllGetClassObject(clsid: *const GUID, iid: *const GUID, out: *mut *mut c_void) -> HRESULT {
+    unsafe {
+        if *clsid != CLSID {
+            return CLASS_E_CLASSNOTAVAILABLE;
+        }
+        let factory: IClassFactory = Factory.into();
+        factory.query(iid, out)
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn DllCanUnloadNow() -> HRESULT {
+    if LIVE.load(Ordering::SeqCst) == 0 { S_OK } else { S_FALSE }
+}
+
+/// The installed winbelt.exe (%LOCALAPPDATA%\WinBelt), else the copy next to this DLL.
+fn winbelt_exe() -> std::path::PathBuf {
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        let p = std::path::Path::new(&local).join(r"WinBelt\winbelt.exe");
+        if p.exists() {
+            return p;
+        }
+    }
+    let mut buf = [0u16; 1024];
+    let module = HMODULE(MODULE.load(Ordering::SeqCst));
+    let n = unsafe { GetModuleFileNameW(Some(module), &mut buf) } as usize;
+    std::path::PathBuf::from(String::from_utf16_lossy(&buf[..n])).with_file_name("winbelt.exe")
+}
+
+/// Tray switch "Auto-crop in right-click menu" (default on).
+fn switch_on() -> bool {
+    let mut data = 1u32;
+    let mut size = 4u32;
+    let r = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!(r"Software\WinBelt"),
+            w!("CropMenu"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some(&mut data as *mut u32 as *mut c_void),
+            Some(&mut size),
+        )
+    };
+    r.is_err() || data != 0
+}
+
+#[implement(IClassFactory)]
+struct Factory;
+
+impl IClassFactory_Impl for Factory_Impl {
+    fn CreateInstance(&self, outer: Ref<IUnknown>, iid: *const GUID, object: *mut *mut c_void) -> Result<()> {
+        if outer.is_some() {
+            return Err(CLASS_E_NOAGGREGATION.into());
+        }
+        LIVE.fetch_add(1, Ordering::SeqCst);
+        let cmd: IExplorerCommand = CropCommand.into();
+        unsafe { cmd.query(iid, object).ok() }
+    }
+    fn LockServer(&self, lock: BOOL) -> Result<()> {
+        LIVE.fetch_add(if lock.as_bool() { 1 } else { -1 }, Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+#[implement(IExplorerCommand)]
+struct CropCommand;
+
+impl Drop for CropCommand {
+    fn drop(&mut self) {
+        LIVE.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+fn dup(s: &str) -> Result<PWSTR> {
+    unsafe { SHStrDupW(&HSTRING::from(s)) }
+}
+
+impl IExplorerCommand_Impl for CropCommand_Impl {
+    fn GetTitle(&self, _items: Ref<IShellItemArray>) -> Result<PWSTR> {
+        dup("Auto-crop")
+    }
+    fn GetIcon(&self, _items: Ref<IShellItemArray>) -> Result<PWSTR> {
+        dup(&format!("{},0", winbelt_exe().display()))
+    }
+    fn GetToolTip(&self, _items: Ref<IShellItemArray>) -> Result<PWSTR> {
+        Err(E_NOTIMPL.into())
+    }
+    fn GetCanonicalName(&self) -> Result<GUID> {
+        Ok(CLSID)
+    }
+    fn GetState(&self, _items: Ref<IShellItemArray>, _slow_ok: BOOL) -> Result<u32> {
+        Ok(if switch_on() { ECS_ENABLED.0 as u32 } else { ECS_HIDDEN.0 as u32 })
+    }
+    fn Invoke(&self, items: Ref<IShellItemArray>, _bind: Ref<IBindCtx>) -> Result<()> {
+        let Some(items) = items.as_ref() else { return Ok(()) };
+        let mut files = Vec::new();
+        unsafe {
+            for i in 0..items.GetCount()? {
+                if let Ok(p) = items.GetItemAt(i)?.GetDisplayName(SIGDN_FILESYSPATH) {
+                    files.push(p.to_string().unwrap_or_default());
+                    CoTaskMemFree(Some(p.0 as *const c_void));
+                }
+            }
+        }
+        if !files.is_empty() {
+            // The exe does the work in its own process, so Explorer is never kept waiting.
+            let _ = std::process::Command::new(winbelt_exe()).arg("crop").args(&files).spawn();
+        }
+        Ok(())
+    }
+    fn GetFlags(&self) -> Result<u32> {
+        Ok(ECF_DEFAULT.0 as u32)
+    }
+    fn EnumSubCommands(&self) -> Result<IEnumExplorerCommand> {
+        Err(E_NOTIMPL.into())
+    }
+}

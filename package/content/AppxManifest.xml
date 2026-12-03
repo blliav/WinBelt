@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- WinBelt package: lets Windows 11 show "Auto-crop" in the short right-click menu.
+     It carries winbelt_menu.dll (and a copy of winbelt.exe, required as the app entry); the DLL
+     starts the installed %LOCALAPPDATA%\WinBelt\winbelt.exe. Clsid must match menu-dll\src\lib.rs. -->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+  xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
+  xmlns:desktop5="http://schemas.microsoft.com/appx/manifest/desktop/windows10/5"
+  xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap10 desktop4 desktop5 com rescap">
+  <Identity Name="WinBelt" Publisher="CN=WinBelt" Version="1.0.0.0" ProcessorArchitecture="x64" />
+  <Properties>
+    <DisplayName>WinBelt</DisplayName>
+    <PublisherDisplayName>WinBelt</PublisherDisplayName>
+    <Logo>logo.png</Logo>
+  </Properties>
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22000.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+    <rescap:Capability Name="unvirtualizedResources" />
+  </Capabilities>
+  <Applications>
+    <Application Id="WinBelt" Executable="winbelt.exe" uap10:TrustLevel="mediumIL" uap10:RuntimeBehavior="win32App">
+      <uap:VisualElements AppListEntry="none" DisplayName="WinBelt" Description="WinBelt office helpers"
+        BackgroundColor="transparent" Square150x150Logo="logo.png" Square44x44Logo="logo.png" />
+      <Extensions>
+        <desktop4:Extension Category="windows.fileExplorerContextMenus">
+          <desktop4:FileExplorerContextMenus>
+            <desktop5:ItemType Type=".pdf"><desktop5:Verb Id="WinBeltCrop" Clsid="23270d2b-4df6-4cc6-ac09-03e45faf037a" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".png"><desktop5:Verb Id="WinBeltCrop" Clsid="23270d2b-4df6-4cc6-ac09-03e45faf037a" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".jpg"><desktop5:Verb Id="WinBeltCrop" Clsid="23270d2b-4df6-4cc6-ac09-03e45faf037a" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".jpeg"><desktop5:Verb Id="WinBeltCrop" Clsid="23270d2b-4df6-4cc6-ac09-03e45faf037a" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".jfif"><desktop5:Verb Id="WinBeltCrop" Clsid="23270d2b-4df6-4cc6-ac09-03e45faf037a" /></desktop5:ItemType>
+          </desktop4:FileExplorerContextMenus>
+        </desktop4:Extension>
+        <com:Extension Category="windows.comServer" uap10:RuntimeBehavior="packagedClassicApp">
+          <com:ComServer>
+            <com:SurrogateServer DisplayName="WinBelt Auto-crop">
+              <com:Class Id="23270d2b-4df6-4cc6-ac09-03e45faf037a" Path="winbelt_menu.dll" ThreadingModel="STA" />
+            </com:SurrogateServer>
+          </com:ComServer>
+        </com:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+</Package>

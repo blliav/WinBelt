@@ -337,20 +337,15 @@ unsafe fn set_jpeg_quality(props: &windows::Win32::System::Com::StructuredStorag
 
 const MENU_KEY: &str = r"Software\Classes\SystemFileAssociations\.{ext}\shell\WinBelt.Crop";
 
-/// Is the "Auto-crop" right-click entry present (checked on the PDF entry)?
-pub fn menu_installed() -> bool {
-    use windows_sys::Win32::System::Registry::*;
-    let key = wide(&MENU_KEY.replace("{ext}", "pdf"));
-    let mut h = std::ptr::null_mut();
-    let r = unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, key.as_ptr(), 0, KEY_READ, &mut h) };
-    if r == 0 {
-        unsafe { RegCloseKey(h) };
-    }
-    r == 0
+/// Bring the right-click entry in line with the tray switch. With the WinBelt package installed
+/// the item comes from the package (Windows 11 menu, see shellmenu.rs) and the switch hides it;
+/// without the package, a classic entry is written ("Show more options" menu on Windows 11).
+pub fn sync_menu() {
+    let on = crate::settings::get_bool(crate::settings::CROP_MENU, true);
+    set_classic_menu(on && !crate::shellmenu::package_installed());
 }
 
-/// Add or remove "Auto-crop" in the right-click menu of PDFs and images (current user only).
-pub fn set_menu(on: bool) {
+fn set_classic_menu(on: bool) {
     use windows_sys::Win32::System::Registry::*;
     let exe = std::env::current_exe().unwrap_or_default().display().to_string();
     let set = |key: &str, name: Option<&str>, value: &str| {

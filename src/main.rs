@@ -13,6 +13,7 @@ mod razer;
 mod rtl;
 mod service;
 mod settings;
+mod shellmenu;
 mod tray;
 mod util;
 
