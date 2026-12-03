@@ -54,6 +54,14 @@ Filename: "{app}\winbelt.exe"; Parameters: "uninstall-service --quiet"; Flags: r
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NonInteractive -Command ""Get-AppxPackage -AllUsers -Name WinBelt | Remove-AppxPackage -AllUsers"""; Flags: runhidden waituntilterminated; RunOnceId: "Package"
 Filename: "{sys}\certutil.exe"; Parameters: "-delstore TrustedPeople WinBelt"; Flags: runhidden; RunOnceId: "Cert"
 Filename: "{sys}\reg.exe"; Parameters: "delete HKCU\Software\WinBelt /f"; Flags: runhidden; RunOnceId: "Settings"
+; The tray app can add the startup entry itself (Settings), so remove it whether or not the task did.
+Filename: "{sys}\reg.exe"; Parameters: "delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v WinBelt /f"; Flags: runhidden; RunOnceId: "Autostart"
+; Windows leaves this behind when the right-click package is removed.
+Filename: "{sys}\reg.exe"; Parameters: "delete HKCU\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications\WinBelt_yks4ekja6rkjr /f"; Flags: runhidden; RunOnceId: "BackgroundAccess"
+
+[UninstallDelete]
+; Logs and the keyboard-colour state written at run time (runs after [UninstallRun]).
+Type: filesandordirs; Name: "{commonappdata}\WinBelt"
 
 [Code]
 var ServiceWasInstalled: Boolean;
