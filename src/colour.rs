@@ -65,19 +65,29 @@ fn mode_for(langid: u16) -> Mode {
 }
 
 // ---------------------------------------------------------------- on/off switch shared with the tray
-/// C:\ProgramData\WinBelt - the service install lets every user write here, SYSTEM reads it.
+/// C:\ProgramData\WinBelt - logs, and the on/off switch file that every user may change
+/// (the service install sets that up) and SYSTEM reads.
 pub fn data_dir() -> PathBuf {
     let base = std::env::var_os("ProgramData").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
     base.join("WinBelt")
 }
 
-fn switch_file() -> PathBuf {
+pub fn switch_file() -> PathBuf {
     data_dir().join("keyboard-colour.txt")
 }
 
-/// Missing file = on.
+/// Missing file = on. Any user can write this file and SYSTEM reads it five times a second,
+/// so only its first bytes are ever looked at.
 pub fn enabled() -> bool {
-    std::fs::read_to_string(switch_file()).map(|s| s.trim() != "off").unwrap_or(true)
+    use std::io::Read;
+    let mut buf = [0u8; 8];
+    match std::fs::File::open(switch_file()) {
+        Ok(mut f) => {
+            let n = f.read(&mut buf).unwrap_or(0);
+            buf[..n].trim_ascii() != b"off"
+        }
+        Err(_) => true,
+    }
 }
 
 pub fn set_enabled(on: bool) -> std::io::Result<()> {

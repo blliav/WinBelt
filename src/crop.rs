@@ -29,40 +29,82 @@ pub fn run(files: &[String]) {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }
+    let version = env!("CARGO_PKG_VERSION");
     let mut errors = Vec::new();
     for f in files {
         let path = Path::new(f);
         let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-        let result = match ext.as_str() {
+        // A crash in one file is reported like any other error and the rest still get cropped.
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match ext.as_str() {
             "pdf" => crop_pdf(path),
             e if EXTENSIONS.contains(&e) => crop_image(path, e),
             _ => Err("not a PDF or image (png, jpg, jpeg, jfif)".into()),
-        };
+        }))
+        .unwrap_or_else(|_| {
+            let what = crate::util::LAST_PANIC.lock().ok().and_then(|mut p| p.take()).unwrap_or_default();
+            Err(format!("internal error: {}", what.replace('\n', " ")))
+        });
         if let Err(e) = result {
-            errors.push(format!("{}\n    {e}", path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default()));
+            let size = match std::fs::metadata(path) {
+                Ok(m) => format!("{} bytes", m.len()),
+                Err(e) => format!("cannot read its size: {e}"),
+            };
+            crate::util::log("crop", &format!("WinBelt {version} FAILED {f} ({size}): {e}"));
+            errors.push(format!("{f}\n    ({size})\n    {e}"));
         }
     }
     if !errors.is_empty() {
-        let text = format!("Could not crop:\n\n{}", errors.join("\n\n"));
-        crate::util::log("crop", &text.replace('\n', " "));
+        // Everything needed to analyse a failure from a screenshot: version, full path, size and
+        // the exact error with Windows' own error code. Long lists are cut so the box fits a screen.
+        const SHOWN: usize = 5;
+        let more = match errors.len().saturating_sub(SHOWN) {
+            0 => String::new(),
+            n => format!("... and {n} more (all are in the log).\n\n"),
+        };
+        let text = format!(
+            "WinBelt {version} could not crop {} of {} file(s). The ones listed here were left unchanged.\n\n{}\n\n{more}Log: {}\n(Ctrl+C copies this message.)",
+            errors.len(),
+            files.len(),
+            errors.iter().take(SHOWN).cloned().collect::<Vec<_>>().join("\n\n"),
+            crate::util::log_path("crop").display(),
+        );
         unsafe {
             use windows_sys::Win32::UI::WindowsAndMessaging::*;
-            MessageBoxW(std::ptr::null_mut(), wide(&text).as_ptr(), wide("WinBelt auto-crop").as_ptr(), MB_OK | MB_ICONWARNING);
+            MessageBoxW(std::ptr::null_mut(), wide(&text).as_ptr(), wide("WinBelt auto-crop").as_ptr(), MB_OK | MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST);
         }
     }
 }
 
 /// Write `data` next to `path` and then swap it in, so a failure never leaves a half-written file.
 fn replace_file(path: &Path, write: impl FnOnce(&Path) -> Result<(), String>) -> Result<(), String> {
-    let tmp = path.with_file_name(format!(".{}.winbelt-crop.tmp", path.file_name().unwrap().to_string_lossy()));
+    let name = path.file_name().ok_or("not a file")?.to_string_lossy();
+    let tmp = path.with_file_name(format!(".{name}.winbelt-crop.tmp"));
     if let Err(e) = write(&tmp) {
         let _ = std::fs::remove_file(&tmp);
         return Err(e);
     }
-    std::fs::rename(&tmp, path).map_err(|e| {
+    swap_in(&tmp, path).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
-        format!("could not replace the file (is it open in another program?): {e}")
+        format!("could not replace the file (is it open in another program, or read-only?): {e}")
     })
+}
+
+/// Put `tmp` in the place of `path`. ReplaceFile keeps the original's permissions, creation
+/// date and attributes; where it is not supported (some network drives) a plain rename is used.
+fn swap_in(tmp: &Path, path: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{REPLACEFILE_IGNORE_MERGE_ERRORS, ReplaceFileW};
+    let w = |p: &Path| p.as_os_str().encode_wide().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let (old, new) = (w(path), w(tmp));
+    let ok = unsafe {
+        ReplaceFileW(old.as_ptr(), new.as_ptr(), std::ptr::null(), REPLACEFILE_IGNORE_MERGE_ERRORS, std::ptr::null(), std::ptr::null())
+    };
+    if ok != 0 {
+        return Ok(());
+    }
+    let first = std::io::Error::last_os_error();
+    // If the plain rename fails too, the first error is the more telling one.
+    std::fs::rename(tmp, path).map_err(|e| std::io::Error::new(e.kind(), format!("{first}; then: {e}")))
 }
 
 // ------------------------------------------------------------------------------------------ PDF
@@ -178,17 +220,24 @@ fn content_fractions(bytes: &[u8]) -> windows::core::Result<Vec<Frac>> {
 
 /// Bounding box of non-white pixels in a 24/32-bit BMP, as fractions (left, top, right, bottom).
 fn bmp_content(bmp: &[u8]) -> Frac {
+    const WHOLE: Frac = Some([0.0, 0.0, 1.0, 1.0]);
+    if bmp.len() < 54 {
+        return WHOLE; // not a BMP: keep the whole page
+    }
     let u32_at = |o: usize| u32::from_le_bytes(bmp[o..o + 4].try_into().unwrap());
     let offset = u32_at(10) as usize;
     let w = u32_at(18) as i32;
     let h_raw = u32_at(22) as i32;
     let bpp = u16::from_le_bytes([bmp[28], bmp[29]]) as usize;
     if w <= 0 || h_raw == 0 || (bpp != 24 && bpp != 32) {
-        return Some([0.0, 0.0, 1.0, 1.0]); // unexpected format: keep the whole page
+        return WHOLE; // unexpected format: keep the whole page
     }
     let (w, h) = (w as usize, h_raw.unsigned_abs() as usize);
     let stride = (w * bpp / 8).div_ceil(4) * 4;
     let bytes_pp = bpp / 8;
+    if offset + (h - 1) * stride + w * bytes_pp > bmp.len() {
+        return WHOLE; // cut-off picture: keep the whole page
+    }
     let (mut x0, mut y0, mut x1, mut y1) = (usize::MAX, usize::MAX, 0, 0);
     for row in 0..h {
         let y = if h_raw > 0 { h - 1 - row } else { row }; // bottom-up unless height is negative
@@ -345,14 +394,19 @@ pub fn sync_menu() {
     use crate::shellmenu::*;
     let installed = package_installed();
     let msix = package_file();
-    if on != installed && (installed || msix.is_some()) {
-        set_package(on, msix.as_deref());
+    if on && !installed && msix.is_some() {
+        // Added in the background; if Windows refuses it, set_package writes the classic entry.
+        set_package(true, msix.as_deref());
+        return;
+    }
+    if !on && installed {
+        set_package(false, None);
     }
     // Classic entry only when the Windows 11 item can't be used.
-    set_classic_menu(on && !installed && msix.is_none());
+    set_classic_menu(on && !installed);
 }
 
-fn set_classic_menu(on: bool) {
+pub fn set_classic_menu(on: bool) {
     use windows_sys::Win32::System::Registry::*;
     let exe = std::env::current_exe().unwrap_or_default().display().to_string();
     let set = |key: &str, name: Option<&str>, value: &str| {

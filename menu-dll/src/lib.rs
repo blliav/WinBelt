@@ -13,6 +13,7 @@ use windows::Win32::System::Com::*;
 use windows::Win32::System::LibraryLoader::*;
 use windows::Win32::System::Registry::*;
 use windows::Win32::UI::Shell::*;
+use windows::Win32::UI::WindowsAndMessaging::{MB_ICONWARNING, MB_OK, MB_SETFOREGROUND, MB_TOPMOST, MessageBoxW};
 use windows::core::{BOOL, GUID, HRESULT, HSTRING, IUnknown, Interface, PWSTR, Ref, Result, implement, w};
 
 /// Must match the Clsid in package\content\AppxManifest.xml.
@@ -45,7 +46,7 @@ extern "system" fn DllCanUnloadNow() -> HRESULT {
     if LIVE.load(Ordering::SeqCst) == 0 { S_OK } else { S_FALSE }
 }
 
-/// The installed winbelt.exe (%LOCALAPPDATA%\WinBelt), else the copy next to this DLL.
+/// The installed winbelt.exe, else the copy next to this DLL.
 fn winbelt_exe() -> std::path::PathBuf {
     // Installed copy (installer) first, then the older per-user copy.
     for (var, rel) in [("ProgramFiles", r"WinBelt\winbelt.exe"), ("LOCALAPPDATA", r"WinBelt\winbelt.exe")] {
@@ -168,9 +169,33 @@ impl IExplorerCommand_Impl for CropCommand_Impl {
                 }
             }
         }
-        if !files.is_empty() {
-            // The exe does the work in its own process, so Explorer is never kept waiting.
-            let _ = std::process::Command::new(winbelt_exe()).arg("crop").args(&files).spawn();
+        // The exe does the work in its own process, so Explorer is never kept waiting.
+        // Windows limits a command line to about 32,000 characters: a big selection is split.
+        let exe = winbelt_exe();
+        let start = |batch: &[&String]| {
+            if let Err(e) = std::process::Command::new(&exe).arg("crop").args(batch).spawn() {
+                // Nothing else would tell the user why nothing happened.
+                let text = HSTRING::from(format!(
+                    "WinBelt {} could not start auto-crop.\n\n{}\n    {e}\n\n(Ctrl+C copies this message.)",
+                    env!("CARGO_PKG_VERSION"),
+                    exe.display()
+                ));
+                unsafe { MessageBoxW(None, &text, w!("WinBelt auto-crop"), MB_OK | MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST) };
+            }
+        };
+        let mut batch: Vec<&String> = Vec::new();
+        let mut len = 0;
+        for f in &files {
+            if !batch.is_empty() && len + f.len() + 3 > 30_000 {
+                start(&batch);
+                batch.clear();
+                len = 0;
+            }
+            len += f.len() + 3;
+            batch.push(f);
+        }
+        if !batch.is_empty() {
+            start(&batch);
         }
         Ok(())
     }

@@ -40,6 +40,11 @@ fn find_control_path() -> Option<Vec<u16>> {
     }
 }
 
+/// Is a compatible keyboard plugged in right now? (Works for any user, no admin needed.)
+pub fn present() -> bool {
+    find_control_path().is_some()
+}
+
 fn report(class: u8, id: u8, args: &[u8], data_size: Option<u8>) -> [u8; 91] {
     // byte 0 = HID report id 0, then the 90-byte Razer report
     let mut b = [0u8; 91];

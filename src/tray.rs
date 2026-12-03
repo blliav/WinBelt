@@ -1,5 +1,5 @@
 //! Tray icon, menu with on/off switches, and the message loop that receives the hotkey.
-use crate::{colour, crop, rtl, settings, util::wide};
+use crate::{colour, crop, razer, rtl, service, settings, util::wide};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use windows_sys::Win32::Foundation::*;
@@ -32,6 +32,11 @@ pub fn run() {
         if GetLastError() == ERROR_ALREADY_EXISTS {
             return;
         }
+        // Started by Windows at sign-in, but this user switched "Start with Windows" off.
+        if std::env::args().any(|a| a == "--autostart") && !settings::get_bool(settings::AUTOSTART, true) {
+            return;
+        }
+        settings::refresh_autostart();
 
         let hinst = GetModuleHandleW(null());
         let class = wide("WinBeltTray");
@@ -78,6 +83,22 @@ fn set_rtl(hwnd: HWND, on: bool, save: bool) {
     }
 }
 
+fn toggle_colour() {
+    if !razer::present() {
+        return; // the item is greyed; nothing to switch
+    }
+    if !service::installed() {
+        // First use on this PC: the background service is needed (asks for admin once).
+        if service::install_command(true, false) == 0 {
+            let _ = colour::set_enabled(true);
+        }
+        return;
+    }
+    if colour::set_enabled(!colour::enabled()).is_err() {
+        message("Could not save the keyboard colour switch.\n\nRun the WinBelt installer again to repair it.");
+    }
+}
+
 fn icon_data(hwnd: HWND) -> NOTIFYICONDATAW {
     let mut nid: NOTIFYICONDATAW = unsafe { std::mem::zeroed() };
     nid.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
@@ -119,7 +140,13 @@ fn show_menu(hwnd: HWND) {
             AppendMenuW(menu, flags, id, wide(text).as_ptr());
         };
         item(ID_RTL, "RTL hotkey (Ctrl+`)", RTL_ACTIVE.load(Ordering::Relaxed));
-        item(ID_COLOUR, "Keyboard colour", colour::enabled());
+        // Keyboard colour: greyed (and off) without a compatible keyboard; ticked only when the
+        // service that does the work is installed and switched on.
+        if razer::present() {
+            item(ID_COLOUR, "Keyboard colour", service::installed() && colour::enabled());
+        } else {
+            AppendMenuW(menu, MF_STRING | MF_GRAYED, ID_COLOUR, wide("Keyboard colour (no Razer DeathStalker V2 connected)").as_ptr());
+        }
         item(ID_CROP, "Auto-crop in right-click menu", settings::get_bool(settings::CROP_MENU, true));
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
         item(ID_AUTOSTART, "Start with Windows", settings::autostart_enabled());
@@ -134,13 +161,7 @@ fn show_menu(hwnd: HWND) {
 
         match cmd as usize {
             ID_RTL => set_rtl(hwnd, !RTL_ACTIVE.load(Ordering::Relaxed), true),
-            ID_COLOUR => {
-                if colour::set_enabled(!colour::enabled()).is_err() {
-                    message("Keyboard colour needs the WinBelt service.
-
-Install it once with:  winbelt.exe install-service");
-                }
-            }
+            ID_COLOUR => toggle_colour(),
             ID_CROP => {
                 settings::set_bool(settings::CROP_MENU, !settings::get_bool(settings::CROP_MENU, true));
                 crop::sync_menu();

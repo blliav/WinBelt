@@ -239,6 +239,61 @@ fn open_service(scm: &Sc) -> Option<Sc> {
     if h.is_null() { None } else { Some(Sc(h)) }
 }
 
+/// Is the WinBelt service installed? (No admin needed.)
+pub fn installed() -> bool {
+    unsafe {
+        let scm = OpenSCManagerW(null(), null(), SC_MANAGER_CONNECT);
+        if scm.is_null() {
+            return false;
+        }
+        let scm = Sc(scm);
+        let svc = OpenServiceW(scm.0, wide(NAME).as_ptr(), SERVICE_QUERY_STATUS);
+        if svc.is_null() {
+            return GetLastError() != ERROR_SERVICE_DOES_NOT_EXIST;
+        }
+        CloseServiceHandle(svc);
+        true
+    }
+}
+
+fn icacls(target: &std::path::Path, args: &[&str]) {
+    // Full path: this runs elevated, so never pick up an "icacls.exe" from another folder.
+    let mut sys = [0u16; 260];
+    let n = unsafe { windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW(sys.as_mut_ptr(), 260) } as usize;
+    let exe = std::path::PathBuf::from(String::from_utf16_lossy(&sys[..n.min(260)])).join("icacls.exe");
+    let _ = std::process::Command::new(exe).arg(target).args(args).creation_flags_hidden().status();
+}
+
+/// C:\ProgramData\WinBelt: SYSTEM writes its logs there, so normal users must not be able to
+/// redirect them (folder links). Only the on/off switch file and user-logs are writable by
+/// every user. Run by the installer (`secure-data`) and by the service install.
+pub fn secure_data_dir() {
+    let data = colour::data_dir();
+    let logs = data.join("logs");
+    let user_logs = data.join("user-logs");
+    let is_link = |p: &std::path::Path| std::fs::symlink_metadata(p).map(|m| m.file_type().is_symlink()).unwrap_or(false);
+    for p in [&data, &logs] {
+        if is_link(p) {
+            let _ = std::fs::remove_dir(p);
+        }
+    }
+    let _ = std::fs::create_dir_all(&logs);
+    let _ = std::fs::create_dir_all(&user_logs);
+    // Recreate the switch as a fresh file of ours, keeping the user's choice.
+    let on = colour::enabled();
+    let switch = colour::switch_file();
+    let _ = std::fs::remove_file(&switch);
+    let _ = colour::set_enabled(on);
+    // Administrators own everything, default (inherited) permissions; an earlier version gave
+    // every user "modify" on the whole folder.
+    icacls(&data, &["/setowner", "*S-1-5-32-544", "/T", "/C", "/L", "/Q"]);
+    icacls(&data, &["/reset", "/T", "/C", "/L", "/Q"]);
+    icacls(&switch, &["/grant", "*S-1-5-32-545:M", "/Q"]);
+    // Logs written as the user (crop errors, right-click menu): every user may add to them.
+    // SYSTEM never writes there.
+    icacls(&user_logs, &["/grant", "*S-1-5-32-545:(OI)(CI)M", "/Q"]);
+}
+
 fn stop_and_wait(svc: &Sc) {
     unsafe {
         let mut st: SERVICE_STATUS = std::mem::zeroed();
@@ -280,14 +335,7 @@ fn do_install() -> Result<(), String> {
         }
     }
 
-    // Shared folder: every user may write the on/off switch, SYSTEM reads it.
-    let data = colour::data_dir();
-    let _ = std::fs::create_dir_all(data.join("logs"));
-    let _ = std::process::Command::new("icacls")
-        .arg(&data)
-        .args(["/grant", "*S-1-5-32-545:(OI)(CI)M", "/Q"])
-        .creation_flags_hidden()
-        .status();
+    secure_data_dir();
 
     let bin = wide(&format!("\"{}\" service", target.display()));
     unsafe {

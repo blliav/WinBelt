@@ -32,8 +32,11 @@ static FAKE: AtomicU8 = AtomicU8::new(0);
 pub fn register(hwnd: HWND) -> bool {
     let rid = RAWINPUTDEVICE { usUsagePage: 0x01, usUsage: 0x06, dwFlags: RIDEV_INPUTSINK, hwndTarget: hwnd };
     unsafe {
+        if RegisterHotKey(hwnd, HOTKEY_ID, MOD_CONTROL | MOD_NOREPEAT, VK_OEM_3 as u32) == 0 {
+            return false; // and don't listen to the keyboard for nothing
+        }
         RegisterRawInputDevices(&rid, 1, size_of::<RAWINPUTDEVICE>() as u32);
-        RegisterHotKey(hwnd, HOTKEY_ID, MOD_CONTROL | MOD_NOREPEAT, VK_OEM_3 as u32) != 0
+        true
     }
 }
 
