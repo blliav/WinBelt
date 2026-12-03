@@ -288,6 +288,9 @@ pub fn secure_data_dir() {
     // every user "modify" on the whole folder.
     icacls(&data, &["/setowner", "*S-1-5-32-544", "/T", "/C", "/L", "/Q"]);
     icacls(&data, &["/reset", "/T", "/C", "/L", "/Q"]);
+    // SYSTEM writes its logs here: users may read them but not create anything (ProgramData
+    // lets users add files by default, so a planted link could redirect a SYSTEM write).
+    icacls(&logs, &["/inheritance:r", "/grant:r", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", "*S-1-5-32-545:(OI)(CI)RX", "/Q"]);
     icacls(&switch, &["/grant", "*S-1-5-32-545:M", "/Q"]);
     // Logs written as the user (crop errors, right-click menu): every user may add to them.
     // SYSTEM never writes there.

@@ -91,4 +91,9 @@ begin
   // Always: with the task ticked but no keyboard connected, install-service does nothing.
   if (CurStep = ssPostInstall) and ServiceWasInstalled then
     Exec(ExpandConstant('{sys}\net.exe'), 'start WinBelt', '', SW_HIDE, ewWaitUntilTerminated, R);
+  // Uninstalling from Settings already asks once (plus the admin prompt): skip the uninstaller's
+  // own "Are you sure?" and "was removed" messages, keeping only its progress window.
+  if CurStep = ssPostInstall then
+    RegWriteStringValue(HKLM, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6C1E4B8A-3F2D-4E7B-9A51-2B7D0C4E8F13}_is1',
+      'UninstallString', '"' + ExpandConstant('{uninstallexe}') + '" /SILENT /SUPPRESSMSGBOXES /NORESTART');
 end;
