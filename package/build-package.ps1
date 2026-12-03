@@ -9,8 +9,7 @@ $msix = "$root\target\WinBelt.msix"
 $stage = "$root\target\package"
 Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
 Copy-Item "$PSScriptRoot\content" $stage -Recurse
-Copy-Item "$root\target\release\winbelt.exe", "$root\target\release\winbelt_menu.dll" $stage
-& "$bin\makeappx.exe" pack /o /d $stage /p $msix | Out-Null
+& "$bin\makeappx.exe" pack /o /nv /d $stage /p $msix | Out-Null
 if ($LASTEXITCODE) { throw "makeappx failed" }
 
 $cert = Get-ChildItem Cert:\CurrentUser\My | Where-Object { $_.Subject -eq 'CN=WinBelt' -and $_.HasPrivateKey } | Select-Object -First 1

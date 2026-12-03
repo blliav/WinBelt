@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- WinBelt package: lets Windows 11 show "Auto-crop" in the short right-click menu.
-     It carries winbelt_menu.dll (and a copy of winbelt.exe, required as the app entry); the DLL
-     starts the installed %ProgramFiles%\WinBelt\winbelt.exe (or an older %LOCALAPPDATA% copy). Clsid must match menu-dll\src\lib.rs. -->
+     Sparse package: it carries only this identity; winbelt.exe and winbelt_menu.dll are used from
+     the folder given as -ExternalLocation when it is added. The DLL starts the installed %ProgramFiles%\WinBelt\winbelt.exe (or an older %LOCALAPPDATA% copy). Clsid must match menu-dll\src\lib.rs. -->
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
@@ -11,11 +11,12 @@
   xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
   IgnorableNamespaces="uap uap10 desktop4 desktop5 com rescap">
-  <Identity Name="WinBelt" Publisher="CN=WinBelt" Version="1.0.0.0" ProcessorArchitecture="x64" />
+  <Identity Name="WinBelt" Publisher="CN=WinBelt" Version="0.1.0.0" ProcessorArchitecture="x64" />
   <Properties>
-    <DisplayName>WinBelt</DisplayName>
+    <DisplayName>WinBelt right-click menu</DisplayName>
     <PublisherDisplayName>WinBelt</PublisherDisplayName>
     <Logo>logo.png</Logo>
+    <uap10:AllowExternalContent>true</uap10:AllowExternalContent>
   </Properties>
   <Resources>
     <Resource Language="en-us" />

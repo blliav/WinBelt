@@ -33,6 +33,7 @@ Name: colour; Description: "Keyboard colour by input language (installs a backgr
 
 [Files]
 Source: "..\target\release\winbelt.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\target\release\winbelt_menu.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\target\WinBelt.msix"; DestDir: "{app}"; Flags: ignoreversion
 Source: "WinBelt.cer"; DestDir: "{app}"; Flags: ignoreversion
 

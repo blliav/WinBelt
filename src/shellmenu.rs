@@ -31,9 +31,12 @@ pub fn set_package(on: bool, msix: Option<&std::path::Path>) {
     let cmd = match (on, msix) {
         // Windows refuses to open a package stored under AppData ("path not found"), so it is
         // installed from a short-lived copy in the Public folder.
+        // It is a sparse package: it holds only the identity, and the files (winbelt.exe,
+        // winbelt_menu.dll) are used from this folder ("external location").
         (true, Some(p)) => format!(
-            "$t = \"$env:PUBLIC\\WinBelt-$PID.msix\"; Copy-Item '{}' $t; try {{ Add-AppxPackage -Path $t }} finally {{ Remove-Item $t }}",
-            p.display()
+            "$t = \"$env:PUBLIC\\WinBelt-$PID.msix\"; Copy-Item '{}' $t; try {{ Add-AppxPackage -Path $t -ExternalLocation '{}' }} finally {{ Remove-Item $t }}",
+            p.display(),
+            p.parent().map(|d| d.display().to_string()).unwrap_or_default()
         ),
         (false, _) => "Get-AppxPackage -Name WinBelt | Remove-AppxPackage".to_string(),
         _ => return,
