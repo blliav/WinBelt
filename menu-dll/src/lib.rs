@@ -47,10 +47,13 @@ extern "system" fn DllCanUnloadNow() -> HRESULT {
 
 /// The installed winbelt.exe (%LOCALAPPDATA%\WinBelt), else the copy next to this DLL.
 fn winbelt_exe() -> std::path::PathBuf {
-    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-        let p = std::path::Path::new(&local).join(r"WinBelt\winbelt.exe");
-        if p.exists() {
-            return p;
+    // Installed copy (installer) first, then the older per-user copy.
+    for (var, rel) in [("ProgramFiles", r"WinBelt\winbelt.exe"), ("LOCALAPPDATA", r"WinBelt\winbelt.exe")] {
+        if let Some(base) = std::env::var_os(var) {
+            let p = std::path::Path::new(&base).join(rel);
+            if p.exists() {
+                return p;
+            }
         }
     }
     let mut buf = [0u16; 1024];

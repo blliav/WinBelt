@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- WinBelt package: lets Windows 11 show "Auto-crop" in the short right-click menu.
      It carries winbelt_menu.dll (and a copy of winbelt.exe, required as the app entry); the DLL
-     starts the installed %LOCALAPPDATA%\WinBelt\winbelt.exe. Clsid must match menu-dll\src\lib.rs. -->
+     starts the installed %ProgramFiles%\WinBelt\winbelt.exe (or an older %LOCALAPPDATA% copy). Clsid must match menu-dll\src\lib.rs. -->
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
